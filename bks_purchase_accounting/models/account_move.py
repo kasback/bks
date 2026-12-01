@@ -311,6 +311,45 @@ class AccountMove(models.Model):
         payments = self._bks_open_guarantee_payments()
         return payments._get_records_action(name="Retenue de garantie")
 
+    @api.constrains("ref", "move_type", "state", "company_id", "partner_id")
+    def _bks_check_vendor_bill_ref_unique(self):
+        for move in self:
+            if move.move_type != "in_invoice" or move.state == "cancel":
+                continue
+            ref = (move.ref or "").strip()
+            supplier = move.commercial_partner_id
+            if not ref or not supplier:
+                continue
+            self.env.cr.execute(
+                """
+                SELECT id
+                  FROM account_move
+                 WHERE id != %s
+                   AND company_id = %s
+                   AND commercial_partner_id = %s
+                   AND move_type = 'in_invoice'
+                   AND state != 'cancel'
+                   AND ref IS NOT NULL
+                   AND lower(btrim(ref)) = lower(%s)
+                 LIMIT 1
+                """,
+                (move.id, move.company_id.id, supplier.id, ref),
+            )
+            row = self.env.cr.fetchone()
+            if not row:
+                continue
+            other = self.env["account.move"].sudo().browse(row[0])
+            raise ValidationError(
+                "La référence facture « %s » est déjà utilisée sur la facture "
+                "fournisseur %s (fournisseur : %s). "
+                "Ce fournisseur a déjà une facture avec cette référence."
+                % (
+                    ref,
+                    other.display_name,
+                    other.partner_id.display_name or "-",
+                )
+            )
+
     def action_post(self):
         for move in self:
             if move.move_type == "in_invoice" and not (move.ref or "").strip():

@@ -1,6 +1,6 @@
 {
     "name": "BKS Purchase Accounting (FNP)",
-    "version": "19.0.1.0.14",
+    "version": "19.0.1.0.16",
     "category": "Accounting/Purchase",
     "summary": "Factures non parvenues, extourne à la facturation et retenue de garantie fournisseur",
     "depends": ["purchase_stock", "account", "purchase_down_payment"],
