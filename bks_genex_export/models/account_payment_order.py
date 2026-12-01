@@ -18,44 +18,8 @@ _OP_TEMPLATE_PATH = "bks_genex_export/static/src/templates/MODEL_OP.xlsx"
 class AccountPayment(models.Model):
     _inherit = "account.payment"
 
-    bks_payment_order_generated = fields.Boolean(
-        string="Ordre de paiement généré",
-        copy=False,
-        readonly=True,
-        index=True,
-    )
-    bks_payment_order_generated_at = fields.Datetime(
-        string="Date génération ordre de paiement",
-        copy=False,
-        readonly=True,
-    )
-    bks_payment_order_attachment_id = fields.Many2one(
-        comodel_name="ir.attachment",
-        string="Fichier ordre de paiement",
-        copy=False,
-        readonly=True,
-        ondelete="set null",
-    )
     bks_show_payment_order_button = fields.Boolean(
         compute="_compute_bks_payment_order_button",
-    )
-    bks_fx_payment_order_generated = fields.Boolean(
-        string="Ordre de paiement à l'étranger généré",
-        copy=False,
-        readonly=True,
-        index=True,
-    )
-    bks_fx_payment_order_generated_at = fields.Datetime(
-        string="Date génération ordre à l'étranger",
-        copy=False,
-        readonly=True,
-    )
-    bks_fx_payment_order_attachment_id = fields.Many2one(
-        comodel_name="ir.attachment",
-        string="Fichier ordre de paiement à l'étranger",
-        copy=False,
-        readonly=True,
-        ondelete="set null",
     )
     bks_show_fx_payment_order_button = fields.Boolean(
         compute="_compute_bks_payment_order_button",
@@ -75,8 +39,6 @@ class AccountPayment(models.Model):
         "validation_status",
         "move_id",
         "bks_tier_governed",
-        "bks_payment_order_generated",
-        "bks_fx_payment_order_generated",
         "l10n_ma_reports_payment_method",
     )
     def _compute_bks_payment_order_button(self):
@@ -87,11 +49,8 @@ class AccountPayment(models.Model):
                 if hasattr(pay, "_bks_is_foreign_transfer")
                 else False
             )
-            already = (
-                pay.bks_payment_order_generated or pay.bks_fx_payment_order_generated
-            )
-            pay.bks_show_payment_order_button = ready and not foreign and not already
-            pay.bks_show_fx_payment_order_button = ready and foreign and not already
+            pay.bks_show_payment_order_button = ready and not foreign
+            pay.bks_show_fx_payment_order_button = ready and foreign
 
     @staticmethod
     def _bks_op_reference_suffix(payment, pay_date):
@@ -231,63 +190,50 @@ class AccountPayment(models.Model):
         safe_name = re.sub(r"[^\w\-]+", "_", self.name or str(self.id))
         return "Ordre_paiement_%s.xlsx" % safe_name
 
-    def action_bks_print_payment_order(self):
+    def _bks_payment_order_download_action(self, kind):
         self.ensure_one()
-        if self.bks_payment_order_generated:
-            raise UserError(
-                _(
-                    "L'ordre de paiement a déjà été généré une fois pour ce "
-                    "règlement. Contactez la comptabilité / l'administrateur "
-                    "pour le retélécharger."
-                )
-            )
-        self._bks_check_payment_order_print_eligibility()
-        wb = self._bks_build_payment_order_workbook()
-        template_path = file_path(_OP_TEMPLATE_PATH)
-        raw = save_workbook_preserve_template(wb, template_path)
-        filename = self._bks_payment_order_filename()
-        attachment = self.env["ir.attachment"].create(
-            {
-                "name": filename,
-                "type": "binary",
-                "raw": raw,
-                "res_model": self._name,
-                "res_id": self.id,
-                "mimetype": (
-                    "application/vnd.openxmlformats-officedocument."
-                    "spreadsheetml.sheet"
-                ),
-            }
-        )
-        self.write(
-            {
-                "bks_payment_order_generated": True,
-                "bks_payment_order_generated_at": fields.Datetime.now(),
-                "bks_payment_order_attachment_id": attachment.id,
-            }
-        )
-        if not self.genex_exported:
-            self._mark_genex_exported()
         return {
             "type": "ir.actions.act_url",
-            "url": "/web/content/%s?download=true" % attachment.id,
-            "target": "self",
+            "url": "/bks/payment_order/%s/%s" % (self.id, kind),
+            "target": "download",
         }
+
+    def _bks_render_payment_order_file(self):
+        self.ensure_one()
+        wb = self._bks_build_payment_order_workbook()
+        raw = save_workbook_preserve_template(wb, file_path(_OP_TEMPLATE_PATH))
+        return raw, self._bks_payment_order_filename(), (
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+
+    def action_bks_print_payment_order(self):
+        self.ensure_one()
+        self._bks_check_payment_order_print_eligibility()
+        if self._bks_is_foreign_transfer():
+            raise UserError(
+                _(
+                    "%(name)s : utilisez l'ordre de paiement à l'étranger.",
+                    name=self.display_name,
+                )
+            )
+        return self._bks_payment_order_download_action("local")
 
     def _bks_fx_payment_order_filename(self):
         self.ensure_one()
         safe_name = re.sub(r"[^\w\-]+", "_", self.name or str(self.id))
         return "Ordre_paiement_etranger_%s.docx" % safe_name
 
+    def _bks_render_foreign_payment_order_file(self):
+        self.ensure_one()
+        wizard = self.env["bks.genex.export.wizard"].new({})
+        raw = wizard._build_ov_foreign_doc(self)
+        return raw, self._bks_fx_payment_order_filename(), (
+            "application/vnd.openxmlformats-officedocument."
+            "wordprocessingml.document"
+        )
+
     def action_bks_print_foreign_payment_order(self):
         self.ensure_one()
-        if self.bks_fx_payment_order_generated or self.bks_payment_order_generated:
-            raise UserError(
-                _(
-                    "L'ordre de paiement à l'étranger a déjà été généré pour ce "
-                    "règlement. Contactez la comptabilité pour le retélécharger."
-                )
-            )
         if not self._bks_is_foreign_transfer():
             raise UserError(
                 _(
@@ -297,33 +243,4 @@ class AccountPayment(models.Model):
                 )
             )
         self._bks_check_payment_order_print_eligibility()
-        wizard = self.env["bks.genex.export.wizard"].new({})
-        raw = wizard._build_ov_foreign_doc(self)
-        filename = self._bks_fx_payment_order_filename()
-        attachment = self.env["ir.attachment"].create(
-            {
-                "name": filename,
-                "type": "binary",
-                "raw": raw,
-                "res_model": self._name,
-                "res_id": self.id,
-                "mimetype": (
-                    "application/vnd.openxmlformats-officedocument."
-                    "wordprocessingml.document"
-                ),
-            }
-        )
-        self.write(
-            {
-                "bks_fx_payment_order_generated": True,
-                "bks_fx_payment_order_generated_at": fields.Datetime.now(),
-                "bks_fx_payment_order_attachment_id": attachment.id,
-            }
-        )
-        if not self.genex_exported:
-            self._mark_genex_exported()
-        return {
-            "type": "ir.actions.act_url",
-            "url": "/web/content/%s?download=true" % attachment.id,
-            "target": "self",
-        }
+        return self._bks_payment_order_download_action("foreign")
