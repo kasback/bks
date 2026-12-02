@@ -26,6 +26,13 @@ class AccountPayment(models.Model):
     bks_show_genex_export_button = fields.Boolean(
         compute="_compute_bks_genex_payment_buttons",
     )
+    bks_payment_order_printed = fields.Boolean(
+        string="Ordre de paiement imprimé",
+        copy=False,
+        readonly=True,
+        help="Première impression de l'ordre de paiement. "
+        "Débloque Valider pour les chèques et les virements à l'étranger.",
+    )
 
     def _bks_filter_genex_export_payments(self):
         """Paiements éligibles à l'export iMal (virements bancaires uniquement)."""
@@ -53,15 +60,25 @@ class AccountPayment(models.Model):
                 and pay._bks_is_ma_bank_transfer()
             )
 
+    def _bks_validate_unlocked(self):
+        """Virement : export GENEX. Chèque et virement étranger : ordre imprimé."""
+        self.ensure_one()
+        if self._bks_is_check() or self._bks_is_foreign_transfer():
+            return bool(self.bks_payment_order_printed)
+        return bool(self.genex_exported)
+
     @api.depends(
         "state",
         "genex_exported",
+        "bks_payment_order_printed",
         "validation_status",
         "amount",
         "payment_type",
         "partner_type",
         "company_id",
         "bks_tier_governed",
+        "payment_method_line_id",
+        "l10n_ma_reports_payment_method",
     )
     def _compute_bks_payment_buttons(self):
         super()._compute_bks_payment_buttons()
@@ -69,7 +86,7 @@ class AccountPayment(models.Model):
             pay.bks_show_validate_button = (
                 pay.validation_status == "validated"
                 and pay.state == "in_process"
-                and pay.genex_exported
+                and pay._bks_validate_unlocked()
             )
             pay.bks_show_reset_to_draft_button = (
                 pay.state not in ("draft", "canceled") and not pay.genex_exported
@@ -82,6 +99,7 @@ class AccountPayment(models.Model):
             "genex_exported",
             "genex_export_date",
             "genex_export_user_id",
+            "bks_payment_order_printed",
         ]
 
     def _mark_genex_exported(self):
@@ -170,14 +188,31 @@ class AccountPayment(models.Model):
 
     def action_validate(self):
         governed = self._bks_requires_tier_before_validate()
-        not_exported = governed.filtered(lambda pay: not pay.genex_exported)
-        if not_exported:
-            raise ValidationError(
-                _(
-                    "Exportez d'abord le paiement vers GENEX avant de le "
-                    "comptabiliser définitivement."
+        blocked = governed.filtered(lambda pay: not pay._bks_validate_unlocked())
+        if blocked:
+            messages = []
+            if blocked.filtered(
+                lambda pay: pay._bks_is_check() or pay._bks_is_foreign_transfer()
+            ):
+                messages.append(
+                    _(
+                        "Imprimez d'abord l'ordre de paiement avant de "
+                        "comptabiliser définitivement le chèque ou le "
+                        "virement à l'étranger."
+                    )
                 )
-            )
+            if blocked.filtered(
+                lambda pay: not (
+                    pay._bks_is_check() or pay._bks_is_foreign_transfer()
+                )
+            ):
+                messages.append(
+                    _(
+                        "Exportez d'abord le paiement vers GENEX avant de le "
+                        "comptabiliser définitivement."
+                    )
+                )
+            raise ValidationError("\n".join(messages))
         return super().action_validate()
 
     def action_draft(self):
@@ -189,7 +224,11 @@ class AccountPayment(models.Model):
                     "déjà exporté GENEX."
                 )
             )
-        return super().action_draft()
+        result = super().action_draft()
+        self.filtered("bks_payment_order_printed").write(
+            {"bks_payment_order_printed": False}
+        )
+        return result
 
     def restart_validation(self):
         exported = self.filtered("genex_exported")

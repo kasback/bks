@@ -195,8 +195,16 @@ class AccountPayment(models.Model):
         return {
             "type": "ir.actions.act_url",
             "url": "/bks/payment_order/%s/%s" % (self.id, kind),
-            "target": "download",
+            "target": "new",
         }
+
+    def _bks_mark_payment_order_printed(self):
+        """Débloque Valider pour un chèque ou un virement à l'étranger."""
+        self.ensure_one()
+        if not (self._bks_is_check() or self._bks_is_foreign_transfer()):
+            return
+        if not self.bks_payment_order_printed:
+            self.bks_payment_order_printed = True
 
     def _bks_render_payment_order_file(self):
         self.ensure_one()
@@ -216,6 +224,7 @@ class AccountPayment(models.Model):
                     name=self.display_name,
                 )
             )
+        self._bks_mark_payment_order_printed()
         return self._bks_payment_order_download_action("local")
 
     def _bks_fx_payment_order_filename(self):
@@ -243,4 +252,5 @@ class AccountPayment(models.Model):
                 )
             )
         self._bks_check_payment_order_print_eligibility()
+        self._bks_mark_payment_order_printed()
         return self._bks_payment_order_download_action("foreign")

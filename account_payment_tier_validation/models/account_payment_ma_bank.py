@@ -67,6 +67,12 @@ class AccountPayment(models.Model):
             return True
         return self.payment_method_code == _BKS_FOREIGN_TRANSFER_METHOD_CODE
 
+    def _bks_is_check(self):
+        self.ensure_one()
+        if self.payment_method_code == "ma_check":
+            return True
+        return self.l10n_ma_reports_payment_method == "2"
+
     def _bks_is_ma_bank_transfer(self):
         self.ensure_one()
         if self._bks_is_foreign_transfer():
