@@ -89,7 +89,8 @@ class AccountPayment(models.Model):
                 and pay._bks_validate_unlocked()
             )
             pay.bks_show_reset_to_draft_button = (
-                pay.state not in ("draft", "canceled") and not pay.genex_exported
+                pay.state not in ("draft", "canceled")
+                and not pay._bks_validate_unlocked()
             )
 
     @api.model
@@ -216,19 +217,32 @@ class AccountPayment(models.Model):
         return super().action_validate()
 
     def action_draft(self):
-        exported = self.filtered("genex_exported")
-        if exported:
-            raise UserError(
-                _(
-                    "Impossible de remettre en brouillon un paiement "
-                    "déjà exporté GENEX."
+        locked = self.filtered(lambda pay: pay._bks_validate_unlocked())
+        if locked:
+            messages = []
+            if locked.filtered(
+                lambda pay: pay._bks_is_check() or pay._bks_is_foreign_transfer()
+            ):
+                messages.append(
+                    _(
+                        "Impossible de remettre en brouillon un chèque ou un "
+                        "virement à l'étranger dont l'ordre de paiement a "
+                        "déjà été imprimé."
+                    )
                 )
-            )
-        result = super().action_draft()
-        self.filtered("bks_payment_order_printed").write(
-            {"bks_payment_order_printed": False}
-        )
-        return result
+            if locked.filtered(
+                lambda pay: not (
+                    pay._bks_is_check() or pay._bks_is_foreign_transfer()
+                )
+            ):
+                messages.append(
+                    _(
+                        "Impossible de remettre en brouillon un paiement "
+                        "déjà exporté GENEX."
+                    )
+                )
+            raise UserError("\n".join(messages))
+        return super().action_draft()
 
     def restart_validation(self):
         exported = self.filtered("genex_exported")

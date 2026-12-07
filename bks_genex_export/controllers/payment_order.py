@@ -28,10 +28,6 @@ class BksPaymentOrderController(http.Controller):
                     )
                 raw, filename, mimetype = payment._bks_render_foreign_payment_order_file()
             else:
-                if payment._bks_is_foreign_transfer():
-                    raise UserError(
-                        _("Ce paiement utilise l'ordre de paiement à l'étranger.")
-                    )
                 raw, filename, mimetype = payment._bks_render_payment_order_file()
         except UserError as error:
             return request.make_response(str(error), status=403)

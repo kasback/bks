@@ -434,6 +434,8 @@ class BksGenexExportWizard(models.TransientModel):
         return ref.split()[0][:32] if ref else (move.name or "")[:32]
 
     def _long_label(self, move):
+        if move.move_type in ("in_invoice", "in_refund"):
+            return move._bks_genex_description()
         fnp = move._bks_genex_fnp_record()
         if fnp and move._bks_genex_reception_reference():
             if fnp.reversal_move_id and fnp.reversal_move_id == move:
@@ -676,6 +678,7 @@ class BksGenexExportWizard(models.TransientModel):
             ).strip().rstrip("."),
             "{{FX_GL_CIF_SEQ}}": self._fx_gl_cif_seq(payment),
             "{{FX_CURRENCY}}": (payment.currency_id.full_name or payment.currency_id.name or "").upper(),
+            "{{FX_CURRENCY_CODE}}": (payment.currency_id.name or "").upper(),
             "{{FX_AMOUNT}}": "%.2f" % payment.amount,
             "{{FX_AMOUNT_WORDS}}": _amount_words(payment.amount, payment.currency_id),
             "{{FX_BENEFICIARY}}": payment.partner_id.name or "",

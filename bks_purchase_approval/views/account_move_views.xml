@@ -62,6 +62,8 @@
                 <field name="bks_user_can_post_entry" invisible="1" />
                 <field name="bks_user_can_reverse_entry" invisible="1" />
                 <field name="bks_user_can_draft_entry" invisible="1" />
+                <field name="bks_user_can_cancel_entry" invisible="1" />
+                <field name="bks_show_cancel_button" invisible="1" />
             </field>
             <xpath
                 expr="//header/button[@name='action_post'][contains(@invisible, &quot;move_type != 'entry'&quot;)]"
@@ -91,6 +93,15 @@
                     name="invisible"
                 >not show_reset_to_draft_button or (move_type == 'entry' and not bks_user_can_draft_entry) or (move_type != 'entry' and not bks_user_can_finance_move_actions)</attribute>
             </button>
+            <xpath
+                expr="//button[@name='button_cancel' and contains(@invisible, &quot;move_type != 'entry'&quot;)]"
+                position="attributes"
+            >
+                <attribute name="groups" />
+                <attribute
+                    name="invisible"
+                >not bks_show_cancel_button or not id or state != 'draft' or move_type != 'entry' or not bks_user_can_cancel_entry</attribute>
+            </xpath>
         </field>
     </record>
 </odoo>

@@ -25,32 +25,15 @@ class AccountPayment(models.Model):
         compute="_compute_bks_payment_order_button",
     )
 
-    def _bks_payment_order_ready(self):
-        self.ensure_one()
-        return bool(
-            self.bks_tier_governed
-            and self.validation_status == "validated"
-            and self.state == "in_process"
-            and self.move_id
-        )
-
     @api.depends(
-        "state",
-        "validation_status",
-        "move_id",
-        "bks_tier_governed",
+        "payment_method_line_id",
         "l10n_ma_reports_payment_method",
     )
     def _compute_bks_payment_order_button(self):
         for pay in self:
-            ready = pay._bks_payment_order_ready()
-            foreign = (
-                pay._bks_is_foreign_transfer()
-                if hasattr(pay, "_bks_is_foreign_transfer")
-                else False
-            )
-            pay.bks_show_payment_order_button = ready and not foreign
-            pay.bks_show_fx_payment_order_button = ready and foreign
+            foreign = pay._bks_is_foreign_transfer()
+            pay.bks_show_payment_order_button = True
+            pay.bks_show_fx_payment_order_button = foreign
 
     @staticmethod
     def _bks_op_reference_suffix(payment, pay_date):
@@ -120,36 +103,8 @@ class AccountPayment(models.Model):
         return ""
 
     def _bks_check_payment_order_print_eligibility(self):
+        """Impression possible dans tous les états du paiement."""
         self.ensure_one()
-        pay = self
-        errors = []
-        if not pay.bks_tier_governed:
-            errors.append(
-                _("%(name)s : hors circuit de règlement.", name=pay.display_name)
-            )
-        if pay.validation_status != "validated":
-            errors.append(
-                _(
-                    "%(name)s : le circuit de validation n'est pas approuvé.",
-                    name=pay.display_name,
-                )
-            )
-        if pay.state != "in_process":
-            errors.append(
-                _(
-                    "%(name)s : le paiement doit être en cours de traitement.",
-                    name=pay.display_name,
-                )
-            )
-        if not pay.move_id:
-            errors.append(
-                _(
-                    "%(name)s : aucune écriture comptable associée.",
-                    name=pay.display_name,
-                )
-            )
-        if errors:
-            raise UserError("\n".join(errors))
 
     def _bks_build_payment_order_workbook(self):
         if not openpyxl:
@@ -171,9 +126,11 @@ class AccountPayment(models.Model):
         ws["B12"] = pay.partner_id.name or ""
         ws["D12"] = self._bks_payment_order_label()
         ws["F12"] = pay.amount
+        currency = pay.currency_id or company.currency_id
+        ws["G12"] = (currency.name or "").upper()
         ws["F13"] = "=SUM(F12:F12)"
 
-        if pay._bks_is_ma_bank_transfer():
+        if pay._bks_is_ma_bank_transfer() or pay._bks_is_foreign_transfer():
             ws["E17"] = op_ref.split("/")[0] + "/%02d" % (pay_date.year % 100)
         else:
             mode = self._bks_settlement_mode_label() or _("Chèque")
@@ -217,13 +174,6 @@ class AccountPayment(models.Model):
     def action_bks_print_payment_order(self):
         self.ensure_one()
         self._bks_check_payment_order_print_eligibility()
-        if self._bks_is_foreign_transfer():
-            raise UserError(
-                _(
-                    "%(name)s : utilisez l'ordre de paiement à l'étranger.",
-                    name=self.display_name,
-                )
-            )
         self._bks_mark_payment_order_printed()
         return self._bks_payment_order_download_action("local")
 

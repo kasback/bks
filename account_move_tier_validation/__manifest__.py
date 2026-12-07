@@ -4,7 +4,7 @@
     "name": "Account Move Tier Validation",
     "summary": "Extends the functionality of Account Moves to "
     "support a tier validation process.",
-    "version": "19.0.1.0.2",
+    "version": "19.0.1.0.6",
     "category": "Accounts",
     "website": "https://github.com/OCA/tier-validation",
     "author": "PESOL, Odoo Community Association (OCA)",
@@ -12,5 +12,8 @@
     "application": False,
     "installable": True,
     "depends": ["account", "base_tier_validation"],
-    "data": ["views/account_move_view.xml"],
+    "data": [
+        "security/invoice_cancel_security.xml",
+        "views/account_move_view.xml",
+    ],
 }

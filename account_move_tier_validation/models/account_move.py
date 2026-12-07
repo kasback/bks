@@ -1,9 +1,9 @@
 # Copyright <2020> PESOL <info@pesol.es>
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl)
 
-from odoo import api, models
+from odoo import _, api, fields, models
 from odoo.api import NewId
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 
 class AccountMove(models.Model):
@@ -13,6 +13,55 @@ class AccountMove(models.Model):
     _state_to = ["posted"]
 
     _tier_validation_manual_config = False
+
+    bks_show_cancel_button = fields.Boolean(compute="_compute_bks_show_cancel_button")
+
+    @api.depends("state", "validation_status", "company_id", "review_ids.status")
+    def _compute_bks_show_cancel_button(self):
+        """Annuler seulement avant soumission, ou après un rejet."""
+        for move in self:
+            if not move.id or move.state != "draft":
+                move.bks_show_cancel_button = False
+                continue
+            if not move._bks_tier_definitions_apply():
+                move.bks_show_cancel_button = True
+                continue
+            move.bks_show_cancel_button = move.validation_status in ("no", "rejected")
+
+    def _bks_user_can_cancel_invoice(self):
+        return self.env.su or self.env.user.has_group(
+            "account_move_tier_validation.group_bks_invoice_cancel"
+        )
+
+    def button_cancel(self):
+        invoices = self.filtered(lambda move: move.is_invoice(include_receipts=True))
+        if invoices and not self._bks_user_can_cancel_invoice():
+            raise UserError(_("Vous n'avez pas le droit d'annuler une facture."))
+        blocked = self.filtered(
+            lambda move: move._bks_tier_definitions_apply()
+            and move.validation_status not in ("no", "rejected")
+        )
+        if blocked:
+            in_circuit = blocked.filtered(
+                lambda move: move.validation_status != "validated"
+            )
+            messages = []
+            if in_circuit:
+                messages.append(
+                    _(
+                        "Impossible d'annuler une facture pendant le circuit "
+                        "de validation."
+                    )
+                )
+            if blocked - in_circuit:
+                messages.append(
+                    _(
+                        "Impossible d'annuler une facture déjà approuvée "
+                        "dans le circuit de validation."
+                    )
+                )
+            raise UserError("\n".join(messages))
+        return super().button_cancel()
 
     def _bks_tier_definitions_apply(self):
         self.ensure_one()
@@ -66,6 +115,8 @@ class AccountMove(models.Model):
         return super()._get_to_validate_message_name()
 
     def action_post(self):
+        if self.env.context.get("bks_skip_move_tier"):
+            return super().action_post()
         for move in self:
             if not move._bks_tier_definitions_apply():
                 continue

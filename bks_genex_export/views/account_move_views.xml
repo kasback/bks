@@ -44,6 +44,17 @@
         <field name="model">account.move</field>
         <field name="inherit_id" ref="account.view_move_form" />
         <field name="arch" type="xml">
+            <xpath
+                expr="//field[@name='ref'][contains(@invisible, 'in_invoice')]"
+                position="after"
+            >
+                <field
+                    name="bks_invoice_object"
+                    invisible="move_type not in ('in_invoice', 'in_refund')"
+                    readonly="state != 'draft'"
+                    placeholder="Ex. Travaux d'aménagement…"
+                />
+            </xpath>
             <xpath expr="//field[@name='show_reset_to_draft_button']" position="after">
                 <field name="genex_exported" invisible="1" />
                 <label

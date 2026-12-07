@@ -86,17 +86,14 @@ class AccountPayment(models.Model):
 
     @api.depends("payment_method_line_id")
     def _compute_l10n_ma_reports_payment_method(self):
-        """Garde « Virement à l'étranger » : le compte technique reste un virement."""
+        """Le mode affiché est la ligne du journal. Le code 8 suit cette ligne."""
         foreign = self.filtered(
-            lambda payment: payment.l10n_ma_reports_payment_method
-            == _BKS_FOREIGN_TRANSFER_DGI_CODE
-            and (
-                not payment.payment_method_line_id
-                or payment.payment_method_line_id.code
-                in (False, _BKS_FOREIGN_TRANSFER_METHOD_CODE)
-            )
+            lambda payment: payment.payment_method_line_id.code
+            == _BKS_FOREIGN_TRANSFER_METHOD_CODE
         )
         super(AccountPayment, self - foreign)._compute_l10n_ma_reports_payment_method()
+        for payment in foreign:
+            payment.l10n_ma_reports_payment_method = _BKS_FOREIGN_TRANSFER_DGI_CODE
 
     def _bks_sync_payment_method_line_from_dgi(self):
         _bks_sync_payment_method_line_from_dgi(self)
@@ -168,17 +165,14 @@ class AccountPaymentRegister(models.TransientModel):
     @api.depends("payment_method_line_id")
     def _compute_l10n_ma_reports_payment_method(self):
         foreign = self.filtered(
-            lambda wizard: wizard.l10n_ma_reports_payment_method
-            == _BKS_FOREIGN_TRANSFER_DGI_CODE
-            and (
-                not wizard.payment_method_line_id
-                or wizard.payment_method_line_id.code
-                in (False, _BKS_FOREIGN_TRANSFER_METHOD_CODE)
-            )
+            lambda wizard: wizard.payment_method_line_id.code
+            == _BKS_FOREIGN_TRANSFER_METHOD_CODE
         )
         super(
             AccountPaymentRegister, self - foreign
         )._compute_l10n_ma_reports_payment_method()
+        for wizard in foreign:
+            wizard.l10n_ma_reports_payment_method = _BKS_FOREIGN_TRANSFER_DGI_CODE
 
     def _bks_sync_payment_method_line_from_dgi(self):
         _bks_sync_payment_method_line_from_dgi(self)

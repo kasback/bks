@@ -40,6 +40,9 @@
         <field name="model">account.payment</field>
         <field name="inherit_id" ref="account.view_account_payment_tree" />
         <field name="arch" type="xml">
+            <list position="attributes">
+                <attribute name="import">true</attribute>
+            </list>
             <field name="date" position="before">
                 <field name="bks_can_edit_payment_date" column_invisible="1" />
             </field>
@@ -48,7 +51,7 @@
             </field>
             <field name="name" position="after">
                 <field name="payment_reference" string="Référence de paiement" optional="show" />
-                <field name="memo" string="Mémo" optional="hide" />
+                <field name="memo" string="Mémo" optional="hide" readonly="1" />
             </field>
             <list position="inside">
                 <field
@@ -63,6 +66,17 @@
         </field>
     </record>
 
+    <record id="view_account_payment_kanban_bks_import" model="ir.ui.view">
+        <field name="name">account.payment.kanban.bks.import</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="account.view_account_payment_kanban" />
+        <field name="arch" type="xml">
+            <kanban position="attributes">
+                <attribute name="import">true</attribute>
+            </kanban>
+        </field>
+    </record>
+
     <record id="view_account_payment_form_bks_ma_ui" model="ir.ui.view">
         <field name="name">account.payment.form.bks.ma.ui</field>
         <field name="model">account.payment</field>
@@ -73,13 +87,13 @@
         <field name="priority">30</field>
         <field name="arch" type="xml">
             <field name="payment_method_line_id" position="attributes">
-                <attribute name="invisible">1</attribute>
-                <attribute name="required">0</attribute>
+                <attribute name="invisible">0</attribute>
+                <attribute name="required">1</attribute>
+                <attribute name="string">Mode de paiement</attribute>
             </field>
             <field name="l10n_ma_reports_payment_method" position="attributes">
-                <attribute name="invisible">country_code != 'MA'</attribute>
-                <attribute name="required">country_code == 'MA'</attribute>
-                <attribute name="string">Mode de paiement</attribute>
+                <attribute name="invisible">1</attribute>
+                <attribute name="required">0</attribute>
             </field>
         </field>
     </record>
@@ -106,10 +120,16 @@
             </xpath>
             <xpath expr="//button[@name='action_draft']" position="attributes">
                 <attribute
+                    name="groups"
+                >account_payment_tier_validation.group_bks_payment_draft</attribute>
+                <attribute
                     name="invisible"
                 >state in ('draft', 'canceled') or not bks_show_reset_to_draft_button</attribute>
             </xpath>
             <xpath expr="//button[@name='action_cancel']" position="attributes">
+                <attribute
+                    name="groups"
+                >account_payment_tier_validation.group_bks_payment_cancel</attribute>
                 <attribute name="invisible">not bks_show_cancel_button</attribute>
             </xpath>
             <field name="state" position="after">
@@ -135,7 +155,7 @@
                 />
             </field>
             <field name="memo" position="attributes">
-                <attribute name="readonly">state not in ('draft', 'in_process')</attribute>
+                <attribute name="readonly">1</attribute>
             </field>
             <field name="bks_show_cancel_button" position="after">
                 <field name="bks_can_edit_payment_amount" invisible="1" />

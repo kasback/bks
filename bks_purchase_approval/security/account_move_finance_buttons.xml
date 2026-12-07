@@ -32,4 +32,12 @@
             name="comment"
         >Autorise le bouton « Remettre en brouillon » sur les pièces comptables (hors factures). À attribuer explicitement.</field>
     </record>
+    <record id="group_bks_entry_cancel" model="res.groups">
+        <field name="name">Annuler les pièces comptables</field>
+        <field name="sequence">13</field>
+        <field name="privilege_id" eval="False" />
+        <field
+            name="comment"
+        >Autorise le bouton « Annuler la pièce » sur les écritures comptables, y compris celles des paiements. À attribuer explicitement (hors comptables opérationnels).</field>
+    </record>
 </odoo>
