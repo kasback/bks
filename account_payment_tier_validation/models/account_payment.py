@@ -2,7 +2,7 @@
 # License AGPL-3.0 or later (https://www.gnu.org/licenses/agpl).
 
 from odoo import Command, _, api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 
 class AccountPayment(models.Model):
@@ -13,6 +13,14 @@ class AccountPayment(models.Model):
     _cancel_state = "canceled"
 
     _tier_validation_manual_config = False
+
+    @api.model
+    def load(self, fields, data):
+        if not self.env.user.has_group(
+            "account_payment_tier_validation.group_bks_payment_import"
+        ):
+            raise AccessError(_("Vous n'avez pas le droit d'importer des paiements."))
+        return super().load(fields, data)
 
     bks_tier_governed = fields.Boolean(compute="_compute_bks_payment_buttons")
     bks_show_confirm_button = fields.Boolean(compute="_compute_bks_payment_buttons")
@@ -27,13 +35,15 @@ class AccountPayment(models.Model):
     bks_can_edit_payment_date = fields.Boolean(
         compute="_compute_bks_can_edit_payment_date",
     )
-
     @api.model
     def _get_validation_exceptions(self, extra_domain=None, add_base_exceptions=True):
         res = super()._get_validation_exceptions(extra_domain, add_base_exceptions)
         return res + [
             "bks_register_reconcile_line_ids",
             "bks_register_forced_rate",
+            "bks_marked_paid",
+            "bks_conversion_difference",
+            "bks_conversion_account_id",
             "date",
             "memo",
         ]
@@ -60,6 +70,24 @@ class AccountPayment(models.Model):
         help="Écart entre le montant décaissé (cours de règlement) et le montant "
         "comptabilisé sur la facture (cours de comptabilisation), constaté sur "
         "le compte pivot du mode de règlement.",
+    )
+    bks_conversion_difference = fields.Monetary(
+        string="Écart de conversion à constater",
+        currency_field="company_currency_id",
+        copy=False,
+        help="Écart calculé à la comptabilisation du paiement, constaté "
+        "seulement au passage en Payé.",
+    )
+    bks_conversion_account_id = fields.Many2one(
+        comodel_name="account.account",
+        string="Compte pivot de l'écart",
+        copy=False,
+    )
+    bks_marked_paid = fields.Boolean(
+        string="Validé Payé",
+        copy=False,
+        help="Le bouton Valider a été confirmé. Empêche le recalcul d'état "
+        "de repasser le paiement en cours une fois l'écriture comptabilisée.",
     )
 
     @api.depends(
@@ -148,10 +176,17 @@ class AccountPayment(models.Model):
             )
 
     def _bks_date_is_locked(self):
+        """Figée au Payé, pas à la comptabilisation du passage en cours."""
         self.ensure_one()
-        if self.state in ("paid", "canceled", "rejected"):
-            return True
-        return bool(self.move_id) and self.move_id.state == "posted"
+        return self.state in ("paid", "canceled", "rejected")
+
+    def _bks_check_memo_edit(self, vals):
+        if "memo" not in vals or self.env.su:
+            return
+        new_memo = vals.get("memo") or ""
+        changing = self.filtered(lambda pay: (pay.memo or "") != new_memo)
+        if changing:
+            raise UserError(_("Le mémo du paiement n'est pas modifiable."))
 
     def _bks_check_date_edit(self, vals):
         if "date" not in vals or self.env.su:
@@ -171,7 +206,7 @@ class AccountPayment(models.Model):
             raise UserError(
                 _(
                     "La date de paiement n'est plus modifiable une fois le "
-                    "paiement payé, annulé, rejeté ou déjà comptabilisé."
+                    "paiement payé, annulé ou rejeté."
                 )
             )
 
@@ -195,28 +230,45 @@ class AccountPayment(models.Model):
     def write(self, vals):
         self._bks_check_amount_edit(vals)
         self._bks_check_date_edit(vals)
-        return super().write(vals)
+        self._bks_check_memo_edit(vals)
+        res = super().write(vals)
+        if "date" in vals:
+            self._bks_sync_posted_move_date()
+        return res
+
+    def _bks_sync_posted_move_date(self):
+        """La synchro standard ignore une écriture déjà comptabilisée."""
+        for pay in self.filtered(
+            lambda payment: payment.move_id
+            and payment.move_id.state == "posted"
+            and payment.move_id.date != payment.date
+        ):
+            pay.move_id.with_context(
+                skip_readonly_check=True,
+                skip_validation_check=True,
+                bks_skip_move_tier=True,
+            ).write({"date": pay.date})
 
     @api.depends(
         "reconciled_invoice_ids.payment_state",
         "reconciled_bill_ids.payment_state",
         "move_id.line_ids.amount_residual",
         "move_id.state",
+        "bks_marked_paid",
     )
     def _compute_state(self):
-        """Ne pas forcer « Payé » tant que l'écriture comptable est en brouillon.
+        """Rester « En cours » après comptabilisation, jusqu'au bouton Valider.
 
-        Odoo standard passe en paid dès que le compte de liquidité n'est pas
-        lettrable (cas du compte pivot 369908). Sur le circuit BKS, l'écriture
-        reste en brouillon jusqu'à Valider : un simple changement de date
-        recalculait l'état et basculait le paiement en Payé trop tôt.
+        Odoo standard passe en payé dès que le compte de liquidité n'est pas
+        lettrable (cas du compte pivot 369908). L'écriture est comptabilisée
+        dès le passage en cours : sans ce garde-fou, le paiement basculerait
+        en Payé avant la validation finale.
         """
         super()._compute_state()
         for pay in self:
             if (
                 pay.state == "paid"
-                and pay.move_id
-                and pay.move_id.state == "draft"
+                and not pay.bks_marked_paid
                 and pay._bks_tier_definition_applies()
             ):
                 pay.state = "in_process"
@@ -274,11 +326,11 @@ class AccountPayment(models.Model):
         return any(self.evaluate_tier(tier) for tier in tiers)
 
     def _bks_keep_payment_move_in_draft(self):
-        """Écriture de paiement en brouillon jusqu'à la validation finale."""
+        """Brouillon tant que le paiement n'est pas passé en cours de traitement."""
         self.ensure_one()
         return (
             self._bks_tier_definition_applies()
-            and self.state not in ("paid", "canceled", "rejected")
+            and self.state not in ("in_process", "paid", "canceled", "rejected")
         )
 
     def _bks_requires_tier_before_validate(self):
@@ -404,6 +456,26 @@ class AccountPayment(models.Model):
                     continue
                 pay.move_id.button_draft()
 
+    def _bks_post_payment_move(self):
+        """Comptabilise l'écriture du paiement. L'écart de change reste pour Valider."""
+        for pay in self:
+            pay._bks_ensure_outstanding_account()
+            if not pay.move_id:
+                pay.with_context(bks_payment_draft_only=True)._generate_journal_entry()
+            move = pay.move_id
+            if not move or move.state != "draft":
+                continue
+            difference, pivot_account = pay._bks_align_payment_to_invoice_rate()
+            move.with_context(
+                skip_validation_check=True,
+                bks_skip_move_tier=True,
+            ).action_post()
+            vals = {
+                "bks_conversion_difference": difference or 0.0,
+                "bks_conversion_account_id": pivot_account.id if difference else False,
+            }
+            pay.with_context(skip_validation_check=True).write(vals)
+
     def _bks_reconcile_register_lines(self):
         domain = [
             ("parent_state", "=", "posted"),
@@ -436,7 +508,7 @@ class AccountPayment(models.Model):
             )
 
     def action_post(self):
-        """Confirmer : en cours sans comptabiliser (écriture reste en brouillon)."""
+        """Confirmer : en cours de traitement et comptabiliser l'écriture."""
         governed = self.filtered(lambda pay: pay._bks_tier_definition_applies())
         not_approved = governed.filtered(
             lambda pay: pay.validation_status != "validated"
@@ -453,7 +525,7 @@ class AccountPayment(models.Model):
             super(AccountPayment, standard).action_post()
         to_confirm = governed.filtered(lambda pay: pay.state in ("draft", False))
         if to_confirm:
-            to_confirm._bks_prepare_draft_accounting()
+            to_confirm._bks_post_payment_move()
             to_confirm._write({"state": "in_process"})
             to_confirm.modified(["state", "move_id"])
             to_confirm.flush_recordset(["name"])
@@ -486,15 +558,30 @@ class AccountPayment(models.Model):
                     "circuit de règlement."
                 )
             )
+        governed.with_context(skip_validation_check=True).write(
+            {"bks_marked_paid": True}
+        )
         for pay in self:
             pay._bks_ensure_outstanding_account()
             if not pay.move_id:
                 pay._generate_journal_entry()
             if pay.move_id.state == "draft":
                 difference, pivot_account = pay._bks_align_payment_to_invoice_rate()
-                pay.move_id.action_post()
+                pay.move_id.with_context(
+                    skip_validation_check=True,
+                    bks_skip_move_tier=True,
+                ).action_post()
                 if difference:
                     pay._bks_create_conversion_move(difference, pivot_account)
+            elif (
+                not pay.bks_conversion_move_id
+                and pay.bks_conversion_account_id
+                and not pay.company_currency_id.is_zero(pay.bks_conversion_difference)
+            ):
+                pay._bks_create_conversion_move(
+                    pay.bks_conversion_difference,
+                    pay.bks_conversion_account_id,
+                )
         self._bks_reconcile_register_lines()
         return super().action_validate()
 
@@ -633,7 +720,7 @@ class AccountPayment(models.Model):
 
     def _bks_remove_conversion_move(self):
         for pay in self.filtered("bks_conversion_move_id"):
-            move = pay.bks_conversion_move_id
+            move = pay.bks_conversion_move_id.sudo()
             pay.with_context(skip_validation_check=True).write(
                 {"bks_conversion_move_id": False}
             )
@@ -641,7 +728,34 @@ class AccountPayment(models.Model):
                 move.button_draft()
             move.unlink()
 
+    def _bks_unlink_journal_entry(self):
+        """Supprime la pièce du paiement sans le droit de suppression utilisateur.
+
+        L'action Supprimer a été retirée des paiements. L'annulation retire
+        donc l'écriture correspondante en sudo, brouillon ou déjà comptabilisée.
+        """
+        moves = self.move_id
+        if not moves:
+            return
+        self.with_context(skip_validation_check=True).write(
+            {
+                "move_id": False,
+                "bks_marked_paid": False,
+                "bks_conversion_difference": 0.0,
+                "bks_conversion_account_id": False,
+            }
+        )
+        moves = moves.sudo().exists()
+        to_draft = moves.filtered(lambda move: move.state != "draft")
+        if to_draft:
+            to_draft.button_draft()
+        moves.exists().unlink()
+
     def action_draft(self):
+        if not self._bks_user_can_draft_payment():
+            raise UserError(
+                _("Vous n'avez pas le droit de remettre un paiement en brouillon.")
+            )
         canceled = self.filtered(lambda pay: pay.state == "canceled")
         if canceled:
             raise UserError(
@@ -651,6 +765,13 @@ class AccountPayment(models.Model):
                 )
             )
         self._bks_remove_conversion_move()
+        self.with_context(skip_validation_check=True).write(
+            {
+                "bks_marked_paid": False,
+                "bks_conversion_difference": 0.0,
+                "bks_conversion_account_id": False,
+            }
+        )
         return super().action_draft()
 
     def _action_open_cancel_wizard(self):
@@ -667,12 +788,35 @@ class AccountPayment(models.Model):
             "target": "new",
         }
 
+    def _bks_user_can_cancel_payment(self):
+        return self.env.su or self.env.user.has_group(
+            "account_payment_tier_validation.group_bks_payment_cancel"
+        )
+
+    def _bks_user_can_draft_payment(self):
+        return self.env.su or self.env.user.has_group(
+            "account_payment_tier_validation.group_bks_payment_draft"
+        )
+
     def action_cancel(self):
+        if not self._bks_user_can_cancel_payment():
+            raise UserError(_("Vous n'avez pas le droit d'annuler un paiement."))
         governed = self.filtered(lambda pay: pay._bks_tier_definition_applies())
+        in_circuit = governed.filtered(
+            lambda pay: pay.validation_status not in ("no", "rejected", "validated")
+        )
+        if in_circuit:
+            raise UserError(
+                _(
+                    "Impossible d'annuler un paiement pendant le circuit "
+                    "de validation."
+                )
+            )
         if governed and not self.env.context.get("bks_skip_cancel_warning"):
             if len(governed) == 1:
                 return governed._action_open_cancel_wizard()
         self._bks_remove_conversion_move()
+        self._bks_unlink_journal_entry()
         return super().action_cancel()
 
     def _get_to_validate_message_name(self):

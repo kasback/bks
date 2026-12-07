@@ -11,6 +11,7 @@ _BKS_FINANCE_MOVE_CREDIT_DRAFT_GROUP = (
 _BKS_ENTRY_POST_GROUP = "bks_purchase_approval.group_bks_entry_post"
 _BKS_ENTRY_REVERSE_GROUP = "bks_purchase_approval.group_bks_entry_reverse"
 _BKS_ENTRY_DRAFT_GROUP = "bks_purchase_approval.group_bks_entry_draft"
+_BKS_ENTRY_CANCEL_GROUP = "bks_purchase_approval.group_bks_entry_cancel"
 
 
 class AccountMove(models.Model):
@@ -52,6 +53,10 @@ class AccountMove(models.Model):
         compute="_compute_bks_user_can_entry_actions",
         help="Bouton Remettre en brouillon sur les pièces comptables hors facture.",
     )
+    bks_user_can_cancel_entry = fields.Boolean(
+        compute="_compute_bks_user_can_entry_actions",
+        help="Bouton Annuler la pièce sur les écritures comptables.",
+    )
     bks_invoice_reception_date = fields.Date(
         string="Date réception effective de la facture",
         copy=False,
@@ -82,10 +87,12 @@ class AccountMove(models.Model):
         can_post = self._bks_user_has_entry_button_group(_BKS_ENTRY_POST_GROUP)
         can_reverse = self._bks_user_has_entry_button_group(_BKS_ENTRY_REVERSE_GROUP)
         can_draft = self._bks_user_has_entry_button_group(_BKS_ENTRY_DRAFT_GROUP)
+        can_cancel = self._bks_user_has_entry_button_group(_BKS_ENTRY_CANCEL_GROUP)
         for move in self:
             move.bks_user_can_post_entry = can_post
             move.bks_user_can_reverse_entry = can_reverse
             move.bks_user_can_draft_entry = can_draft
+            move.bks_user_can_cancel_entry = can_cancel
 
     def _bks_entry_button_acl_moves(self):
         """Pièces comptables hors facture, hors écritures paiement / relevé."""
@@ -95,6 +102,18 @@ class AccountMove(models.Model):
             lambda move: move.move_type == "entry"
             and not move.origin_payment_id
             and not move.statement_line_id
+            and not (
+                "rmg_l10n_ma_is_cgnc_closing" in move._fields
+                and move.rmg_l10n_ma_is_cgnc_closing
+            )
+        )
+
+    def _bks_entry_cancel_acl_moves(self):
+        """Toutes les pièces comptables (y compris écritures de paiement)."""
+        if self.env.su or self.env.context.get("bks_skip_entry_button_acl"):
+            return self.browse()
+        return self.filtered(
+            lambda move: move.move_type == "entry"
             and not (
                 "rmg_l10n_ma_is_cgnc_closing" in move._fields
                 and move.rmg_l10n_ma_is_cgnc_closing
@@ -135,6 +154,17 @@ class AccountMove(models.Model):
             ),
         )
         return super().action_validate_moves_with_confirmation()
+
+    def button_cancel(self):
+        targets = self._bks_entry_cancel_acl_moves()
+        if targets and not self._bks_user_has_entry_button_group(_BKS_ENTRY_CANCEL_GROUP):
+            raise UserError(
+                _(
+                    "L'annulation d'une pièce comptable est réservée au groupe "
+                    "« Annuler les pièces comptables »."
+                )
+            )
+        return super().button_cancel()
 
     def button_draft(self):
         entries = self.filtered(lambda move: move.move_type == "entry")

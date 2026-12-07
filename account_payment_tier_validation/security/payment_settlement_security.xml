@@ -65,13 +65,43 @@
         <field name="privilege_id" ref="res_groups_privilege_bks_payment_date" />
         <field
             name="comment"
-        >Peut modifier la date d'un paiement en brouillon ou en cours. Sans ce droit, la date est en lecture seule.</field>
+        >Peut modifier la date d'un paiement en brouillon ou en cours, même si l'écriture est déjà comptabilisée. La date est figée une fois le paiement payé, annulé ou rejeté.</field>
     </record>
 
     <record model="res.groups.privilege" id="res_groups_privilege_bks_payment_duplicate">
         <field name="name">Duplication des paiements</field>
         <field name="category_id" ref="module_category_bks_payment_settlement" />
         <field name="sequence">30</field>
+    </record>
+
+    <record model="res.groups.privilege" id="res_groups_privilege_bks_payment_cancel">
+        <field name="name">Annulation des paiements</field>
+        <field name="category_id" ref="module_category_bks_payment_settlement" />
+        <field name="sequence">35</field>
+    </record>
+
+    <record model="res.groups.privilege" id="res_groups_privilege_bks_payment_draft">
+        <field name="name">Remise en brouillon des paiements</field>
+        <field name="category_id" ref="module_category_bks_payment_settlement" />
+        <field name="sequence">32</field>
+    </record>
+
+    <record id="group_bks_payment_draft" model="res.groups">
+        <field name="name">Remettre en brouillon les paiements</field>
+        <field name="sequence">10</field>
+        <field name="privilege_id" ref="res_groups_privilege_bks_payment_draft" />
+        <field
+            name="comment"
+        >Peut afficher et lancer la remise en brouillon d'un paiement (en cours ou payé, selon les règles métier GENEX et le circuit de validation). À attribuer explicitement.</field>
+    </record>
+
+    <record id="group_bks_payment_cancel" model="res.groups">
+        <field name="name">Annuler les paiements</field>
+        <field name="sequence">10</field>
+        <field name="privilege_id" ref="res_groups_privilege_bks_payment_cancel" />
+        <field
+            name="comment"
+        >Peut afficher et lancer l'annulation d'un paiement. Refusé pendant le circuit de validation. Autorisé si le circuit n'a pas commencé, si le paiement a été rejeté, ou s'il est déjà approuvé.</field>
     </record>
 
     <record id="group_bks_payment_duplicate" model="res.groups">
@@ -81,5 +111,20 @@
         <field
             name="comment"
         >Peut dupliquer un paiement. Sans ce droit, le bouton Dupliquer est masqué et la duplication est refusée (risque de double paiement sans facture).</field>
+    </record>
+
+    <record model="res.groups.privilege" id="res_groups_privilege_bks_payment_import">
+        <field name="name">Import des paiements</field>
+        <field name="category_id" ref="module_category_bks_payment_settlement" />
+        <field name="sequence">40</field>
+    </record>
+
+    <record id="group_bks_payment_import" model="res.groups">
+        <field name="name">Importer les paiements</field>
+        <field name="sequence">10</field>
+        <field name="privilege_id" ref="res_groups_privilege_bks_payment_import" />
+        <field
+            name="comment"
+        >Autorise le menu « Importer des enregistrements » sur les vues liste et kanban des paiements, indépendamment du droit de créer un paiement manuellement.</field>
     </record>
 </odoo>

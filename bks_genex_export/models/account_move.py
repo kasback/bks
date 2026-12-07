@@ -25,6 +25,13 @@ class AccountMove(models.Model):
         copy=False,
         readonly=True,
     )
+    bks_invoice_object = fields.Char(
+        string="Objet de la facture",
+        copy=False,
+        tracking=True,
+        help="Libellé exporté dans la colonne DESCRIPTION du fichier GENEX "
+        "(après la référence facture et la date).",
+    )
 
     @api.depends("genex_exported")
     def _compute_show_reset_to_draft_button(self):
@@ -154,3 +161,22 @@ class AccountMove(models.Model):
         if picking:
             return (picking.name or "").strip()
         return ""
+
+    @staticmethod
+    def _bks_genex_description_segment(value):
+        text = re.sub(r"<[^>]+>", " ", str(value or ""))
+        text = " ".join(text.split())
+        return text.replace("/", "-").strip()
+
+    def _bks_genex_description(self):
+        """DESCRIPTION GENEX : FN/<fournisseur>/<réf. facture>/<jj-mm-aaaa>/<objet>."""
+        self.ensure_one()
+        partner = self.partner_id.commercial_partner_id or self.partner_id
+        partner_name = self._bks_genex_description_segment(
+            partner.display_name or partner.name
+        )
+        ref = self._bks_genex_description_segment(self.ref)
+        bill_date = self.invoice_date or self.date
+        date_str = bill_date.strftime("%d-%m-%Y") if bill_date else ""
+        objet = self._bks_genex_description_segment(self.bks_invoice_object)
+        return "/".join(["FN", partner_name, ref, date_str, objet])[:255]

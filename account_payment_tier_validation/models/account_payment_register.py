@@ -103,7 +103,7 @@ class AccountPaymentRegister(models.TransientModel):
             vals["to_reconcile"].move_id.matched_payment_ids += vals["payment"]
 
     def _post_payments(self, to_process, edit_mode=False):
-        """Brouillon + circuit tier ; comptabilisation au bouton Valider."""
+        """Brouillon + circuit tier ; l'écriture est comptabilisée au passage en cours."""
         held = self._bks_payment_vals_needing_tier_hold(to_process)
         to_post = [
             vals for vals in to_process if vals["payment"] not in held

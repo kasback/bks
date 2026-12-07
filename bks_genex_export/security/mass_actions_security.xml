@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<odoo>
+    <record id="group_bks_mass_accounting_actions" model="res.groups">
+        <field name="name">Actions en masse comptabilité</field>
+        <field name="sequence">15</field>
+        <field name="privilege_id" eval="False" />
+        <field
+            name="comment"
+        >Autorise les actions du menu Action en liste / formulaire : comptabiliser les paiements, envoyer des reçus par e-mail, fusionner / e-mail / SMS / vCard / portail sur les contacts, relevés clients et relances. Sans ce groupe, seul l'export GENEX reste disponible sur les paiements et factures fournisseurs.</field>
+    </record>
+</odoo>
