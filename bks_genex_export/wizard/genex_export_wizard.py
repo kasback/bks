@@ -170,6 +170,10 @@ class BksGenexExportWizard(models.TransientModel):
     ov_file_name = fields.Char(string="Nom du fichier OV", readonly=True)
     ov_fx_file_data = fields.Binary(string="OV à l'étranger", readonly=True)
     ov_fx_file_name = fields.Char(string="Nom OV à l'étranger", readonly=True)
+    bks_payment_reexport_warning = fields.Text(
+        string="Avertissement export",
+        readonly=True,
+    )
     bks_payment_export = fields.Boolean(
         string="Export depuis paiements",
         default=lambda self: bool(self.env.context.get("bks_genex_payment_export")),
@@ -323,14 +327,6 @@ class BksGenexExportWizard(models.TransientModel):
         self.ensure_one()
         payments = self.payment_ids._bks_filter_genex_export_payments()
         payments._bks_check_genex_export_eligibility()
-        already = payments.filtered("genex_exported")
-        if already:
-            raise UserError(
-                _(
-                    "Certains paiements sont déjà exportés GENEX : %(names)s",
-                    names=", ".join(already.mapped("display_name")[:10]),
-                )
-            )
         if not payments and raise_if_empty:
             raise UserError(_("Aucun paiement à exporter."))
         return payments
@@ -393,6 +389,9 @@ class BksGenexExportWizard(models.TransientModel):
         return company.genex_default_agency_code or 1000
 
     def _payment_display_reference(self, payment):
+        ref = payment._bks_export_payment_reference()
+        if ref:
+            return ref
         return (
             payment.name
             or payment.payment_reference

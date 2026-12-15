@@ -310,6 +310,22 @@ class TierValidation(models.AbstractModel):
                         invisible="1",
                     )
                     header[0].insert(0, field)
+        if model_name == "account.move":
+            for button in doc.xpath("//button[@name='request_validation']"):
+                base_invisible = button.get("invisible") or "False"
+                button.set(
+                    "invisible",
+                    f"({base_invisible}) or not bks_can_request_invoice_validation",
+                )
+            if not doc.xpath("//field[@name='bks_can_request_invoice_validation']"):
+                header = doc.xpath("//form/header")
+                if header:
+                    field = etree.Element(
+                        "field",
+                        name="bks_can_request_invoice_validation",
+                        invisible="1",
+                    )
+                    header[0].insert(0, field)
         for button in doc.xpath("//button[@name='restart_validation']"):
             button.attrib.pop("groups", None)
             base_invisible = button.get("invisible") or "False"
@@ -350,6 +366,8 @@ class TierValidation(models.AbstractModel):
                     "bks_operation_department_id",
                 ]
             )
+        if model_name == "account.move":
+            extra_fields.append("bks_can_request_invoice_validation")
         missing = [name for name in extra_fields if name not in fields_tuple]
         if missing:
             all_models[model_name] = fields_tuple + tuple(missing)

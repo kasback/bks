@@ -7,6 +7,7 @@ from odoo.exceptions import UserError
 
 _BKS_FOREIGN_TRANSFER_DGI_CODE = "8"
 _BKS_MA_TRANSFER_DGI_CODE = "4"
+_BKS_INVOICE_PAY_GROUP = "account_payment_tier_validation.group_bks_invoice_pay"
 
 
 class AccountMove(models.Model):
@@ -15,11 +16,6 @@ class AccountMove(models.Model):
     l10n_ma_reports_payment_method = fields.Selection(
         selection_add=[(_BKS_FOREIGN_TRANSFER_DGI_CODE, "Virement à l'étranger")],
         ondelete={_BKS_FOREIGN_TRANSFER_DGI_CODE: "set null"},
-    )
-
-    bks_draft_payment_name = fields.Char(
-        string="Numéro de paiement",
-        compute="_compute_bks_draft_payment_name",
     )
 
     bks_draft_payment_name = fields.Char(
@@ -114,8 +110,29 @@ class AccountMove(models.Model):
                 )
             )
 
+    def _bks_payments_linked_to_accounting_moves(self):
+        payments = self.env["account.payment"]
+        for move in self:
+            if move.origin_payment_id:
+                payments |= move.origin_payment_id
+            payments |= move.payment_ids
+        return payments
+
+    def _reverse_moves(self, default_values_list=None, cancel=False):
+        payments = self._bks_payments_linked_to_accounting_moves()
+        reverse_moves = super()._reverse_moves(
+            default_values_list=default_values_list, cancel=cancel
+        )
+        if cancel:
+            payments._bks_cancel_after_account_move_reversal()
+        return reverse_moves
+
     def write(self, vals):
         res = super().write(vals)
+        if vals.get("state") == "cancel":
+            self.filtered(
+                lambda move: move.state == "cancel"
+            )._bks_payments_linked_to_accounting_moves()._bks_cancel_after_account_move_reversal()
         if "matched_payment_ids" in vals:
             duplicates = self.filtered(
                 lambda move: move.is_invoice(include_receipts=True)
@@ -124,10 +141,33 @@ class AccountMove(models.Model):
             duplicates._bks_raise_if_open_payment()
         return res
 
+    def _bks_check_can_register_payment(self):
+        if self.env.su or self.env.user.has_group(_BKS_INVOICE_PAY_GROUP):
+            return
+        raise UserError(
+            _(
+                "Vous n'avez pas le droit d'enregistrer un paiement sur une "
+                "facture (groupe « Payer / enregistrer un paiement sur facture »)."
+            )
+        )
+
+    def action_register_payment(self):
+        self._bks_check_can_register_payment()
+        return super().action_register_payment()
+
+    def action_force_register_payment(self):
+        self._bks_check_can_register_payment()
+        return super().action_force_register_payment()
+
 
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
     def action_register_payment(self, ctx=None):
+        self.move_id._bks_check_can_register_payment()
         self.move_id._bks_raise_if_open_payment()
         return super().action_register_payment(ctx=ctx)
+
+    def action_payment_items_register_payment(self):
+        self.move_id._bks_check_can_register_payment()
+        return super().action_payment_items_register_payment()

@@ -44,6 +44,7 @@ class AccountPayment(models.Model):
             "bks_marked_paid",
             "bks_conversion_difference",
             "bks_conversion_account_id",
+            "bks_pay_reference",
             "date",
             "memo",
         ]
@@ -88,6 +89,14 @@ class AccountPayment(models.Model):
         copy=False,
         help="Le bouton Valider a été confirmé. Empêche le recalcul d'état "
         "de repasser le paiement en cours une fois l'écriture comptabilisée.",
+    )
+    bks_pay_reference = fields.Char(
+        string="Numéro PAY",
+        copy=False,
+        readonly=True,
+        index=True,
+        help="Numéro de séquence PAY (export GENEX / VDM). Conservé lorsque "
+        "le nom du paiement devient celui de l'écriture bancaire après validation.",
     )
 
     @api.depends(
@@ -365,14 +374,37 @@ class AccountPayment(models.Model):
         tier = self.filtered(lambda p: p._bks_tier_definition_applies())
         super(AccountPayment, self - tier)._compute_name()
         for payment in tier.filtered(lambda p: p.state in ("draft", "in_process", "paid")):
-            payment.name = payment._bks_resolve_tier_payment_name()
+            old_name = payment.name
+            new_name = payment._bks_resolve_tier_payment_name()
+            if not payment.bks_pay_reference:
+                pay_ref = False
+                if payment._bks_is_pay_sequence_name(old_name) and old_name != new_name:
+                    pay_ref = old_name
+                elif payment._bks_is_pay_sequence_name(new_name):
+                    pay_ref = new_name
+                if pay_ref:
+                    payment.with_context(skip_validation_check=True).write(
+                        {"bks_pay_reference": pay_ref}
+                    )
+            payment.name = new_name
+
+    @staticmethod
+    def _bks_is_pay_sequence_name(name):
+        return bool(name and str(name).strip().startswith("PAY"))
 
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
             if vals.get("memo") and not vals.get("payment_reference"):
                 vals["payment_reference"] = vals["memo"]
-        return super().create(vals_list)
+        payments = super().create(vals_list)
+        for pay in payments.filtered(
+            lambda p: not p.bks_pay_reference and p._bks_is_pay_sequence_name(p.name)
+        ):
+            pay.with_context(skip_validation_check=True).write(
+                {"bks_pay_reference": pay.name}
+            )
+        return payments
 
     def _tier_validation_check_state_on_write(self, vals):
         """Approbation tier obligatoire avant Valider (payé / comptabilisation)."""
@@ -772,7 +804,14 @@ class AccountPayment(models.Model):
                 "bks_conversion_account_id": False,
             }
         )
-        return super().action_draft()
+        for pay in self:
+            moves_to_reset = pay.move_id.filtered(
+                lambda move: move.state in ("posted", "cancel")
+            )
+            pay.state = "draft"
+            if moves_to_reset:
+                moves_to_reset.button_draft()
+        return True
 
     def _action_open_cancel_wizard(self):
         self.ensure_one()
@@ -787,6 +826,21 @@ class AccountPayment(models.Model):
             "res_id": wizard.id,
             "target": "new",
         }
+
+    def _bks_cancel_after_account_move_reversal(self):
+        """Annule le paiement quand son écriture comptable est extournée / annulée."""
+        payments = self.filtered(lambda pay: pay.state != "canceled")
+        if not payments:
+            return
+        payments._bks_remove_conversion_move()
+        payments.with_context(skip_validation_check=True).write(
+            {
+                "bks_marked_paid": False,
+                "bks_conversion_difference": 0.0,
+                "bks_conversion_account_id": False,
+                "state": "canceled",
+            }
+        )
 
     def _bks_user_can_cancel_payment(self):
         return self.env.su or self.env.user.has_group(

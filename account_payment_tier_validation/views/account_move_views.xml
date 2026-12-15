@@ -20,6 +20,63 @@
         </field>
     </record>
 
+    <record id="view_move_form_bks_invoice_pay_button" model="ir.ui.view">
+        <field name="name">account.move.form.bks.invoice.pay</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form" />
+        <field name="arch" type="xml">
+            <button
+                id="account_invoice_payment_btn"
+                position="attributes"
+            >
+                <attribute
+                    name="groups"
+                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+            </button>
+            <button
+                id="account_invoice_payment_secondary_btn"
+                position="attributes"
+            >
+                <attribute
+                    name="groups"
+                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+            </button>
+        </field>
+    </record>
+
+    <record id="view_invoice_tree_bks_invoice_pay" model="ir.ui.view">
+        <field name="name">account.invoice.list.bks.pay</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_invoice_tree" />
+        <field name="arch" type="xml">
+            <button name="action_force_register_payment" position="attributes">
+                <attribute
+                    name="groups"
+                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+            </button>
+        </field>
+    </record>
+
+    <record id="view_move_line_payment_tree_bks_pay" model="ir.ui.view">
+        <field name="name">account.move.line.payment.list.bks.pay</field>
+        <field name="model">account.move.line</field>
+        <field name="inherit_id" ref="account.view_move_line_payment_tree" />
+        <field name="arch" type="xml">
+            <button name="action_payment_items_register_payment" position="attributes">
+                <attribute
+                    name="groups"
+                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+            </button>
+        </field>
+    </record>
+
+    <record id="account.action_move_force_register_payment" model="ir.actions.server">
+        <field
+            name="group_ids"
+            eval="[(6, 0, [ref('account_payment_tier_validation.group_bks_invoice_pay')])]"
+        />
+    </record>
+
     <record id="view_move_tree_bks_payment_number" model="ir.ui.view">
         <field name="name">account.move.list.bks.payment.number</field>
         <field name="model">account.move</field>

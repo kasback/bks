@@ -7,12 +7,7 @@ from odoo.exceptions import UserError
 from odoo.tools import html2plaintext
 from odoo.tools.misc import file_path
 
-_BKS_VENDOR_BILL_CREATOR_GROUPS = (
-    "base.group_system",
-    "account.group_account_invoice",
-    "account.group_account_manager",
-    "purchase_request_tier_validation.group_responsable_achats",
-)
+_BKS_VENDOR_BILL_CREATOR_GROUP = "bks_purchase_approval.group_bks_create_vendor_bill"
 _BKS_SEND_BDC_GROUP = "bks_purchase_approval.group_bks_send_bdc"
 _BKS_SEND_DDP_GROUP = "bks_purchase_approval.group_bks_send_ddp"
 
@@ -56,18 +51,7 @@ class PurchaseOrder(models.Model):
 
     @api.model
     def _bks_user_can_create_vendor_bill(self):
-        user = self.env.user
-        return any(user.has_group(xmlid) for xmlid in _BKS_VENDOR_BILL_CREATOR_GROUPS)
-
-    @api.model
-    def _bks_check_can_create_vendor_bill(self):
-        if not self._bks_user_can_create_vendor_bill():
-            raise UserError(
-                _(
-                    "La création de factures fournisseur est réservée aux "
-                    "profils Comptabilité fournisseurs ou Responsable Achats."
-                )
-            )
+        return self.env.user.has_group(_BKS_VENDOR_BILL_CREATOR_GROUP)
 
     @api.depends_context("uid")
     def _compute_bks_can_create_vendor_bill(self):
@@ -112,11 +96,9 @@ class PurchaseOrder(models.Model):
         return super().action_rfq_send()
 
     def action_create_invoice(self, attachment_ids=False):
-        self._bks_check_can_create_vendor_bill()
         return super().action_create_invoice(attachment_ids=attachment_ids)
 
     def _deduct_payment(self, grouped=False, final=False, date=None):
-        self._bks_check_can_create_vendor_bill()
         return super()._deduct_payment(grouped=grouped, final=final, date=date)
 
     @api.depends(

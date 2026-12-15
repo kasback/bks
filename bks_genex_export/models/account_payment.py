@@ -34,6 +34,18 @@ class AccountPayment(models.Model):
         "Débloque Valider pour les chèques et les virements à l'étranger.",
     )
 
+    def _bks_export_payment_reference(self):
+        """Référence métier PAY pour exports GENEX, après renommage bancaire."""
+        self.ensure_one()
+        if "bks_pay_reference" in self._fields and self.bks_pay_reference:
+            return self.bks_pay_reference
+        if self.name and str(self.name).startswith("PAY"):
+            return self.name
+        ref = (self.payment_reference or "").strip()
+        if ref.startswith("PAY"):
+            return ref
+        return self.name or ref or ""
+
     def _bks_filter_genex_export_payments(self):
         """Paiements éligibles à l'export iMal (virements bancaires uniquement)."""
         if hasattr(self, "_bks_is_ma_bank_transfer"):
@@ -52,12 +64,7 @@ class AccountPayment(models.Model):
     def _compute_bks_genex_payment_buttons(self):
         for pay in self:
             pay.bks_show_genex_export_button = (
-                pay.bks_tier_governed
-                and pay.validation_status == "validated"
-                and pay.state == "in_process"
-                and pay.move_id
-                and not pay.genex_exported
-                and pay._bks_is_ma_bank_transfer()
+                pay.state == "draft" and pay._bks_is_ma_bank_transfer()
             )
 
     def _bks_validate_unlocked(self):
@@ -86,7 +93,6 @@ class AccountPayment(models.Model):
             pay.bks_show_validate_button = (
                 pay.validation_status == "validated"
                 and pay.state == "in_process"
-                and pay._bks_validate_unlocked()
             )
             pay.bks_show_reset_to_draft_button = (
                 pay.state not in ("draft", "canceled")
@@ -104,7 +110,7 @@ class AccountPayment(models.Model):
         ]
 
     def _mark_genex_exported(self):
-        self.write(
+        self.with_context(skip_validation_check=True).write(
             {
                 "genex_exported": True,
                 "genex_export_date": fields.Datetime.now(),
@@ -115,40 +121,15 @@ class AccountPayment(models.Model):
     def _bks_check_genex_export_eligibility(self):
         errors = []
         for pay in self:
-            if not pay.bks_tier_governed:
-                errors.append(
-                    _("%(name)s : hors circuit de règlement.", name=pay.display_name)
-                )
-                continue
-            if pay.validation_status != "validated":
+            if pay.state != "draft":
                 errors.append(
                     _(
-                        "%(name)s : le circuit de validation n'est pas approuvé.",
+                        "%(name)s : le paiement doit être en brouillon "
+                        "pour l'export GENEX.",
                         name=pay.display_name,
                     )
                 )
-            if pay.state != "in_process":
-                errors.append(
-                    _(
-                        "%(name)s : le paiement doit être en cours de traitement.",
-                        name=pay.display_name,
-                    )
-                )
-            if not pay.move_id:
-                errors.append(
-                    _(
-                        "%(name)s : aucune écriture comptable associée.",
-                        name=pay.display_name,
-                    )
-                )
-            elif pay.genex_exported:
-                errors.append(
-                    _(
-                        "%(name)s : déjà exporté GENEX.",
-                        name=pay.display_name,
-                    )
-                )
-            elif not pay._bks_is_ma_bank_transfer():
+            if not pay._bks_is_ma_bank_transfer():
                 errors.append(
                     _(
                         "%(name)s : seuls les virements bancaires sont exportables "
@@ -170,14 +151,21 @@ class AccountPayment(models.Model):
             )
         payments._bks_check_genex_export_eligibility()
         dates = payments.mapped("date")
-        wizard = self.env["bks.genex.export.wizard"].create(
-            {
-                "date_from": min(dates),
-                "date_to": max(dates),
-                "payment_ids": [(6, 0, payments.ids)],
-                "bks_payment_export": True,
-            }
-        )
+        reexported = payments.filtered("genex_exported")
+        wizard_vals = {
+            "date_from": min(dates),
+            "date_to": max(dates),
+            "payment_ids": [(6, 0, payments.ids)],
+            "bks_payment_export": True,
+        }
+        if reexported:
+            names = ", ".join(reexported.mapped("display_name")[:10])
+            wizard_vals["bks_payment_reexport_warning"] = _(
+                "Attention : certains paiements ont déjà été exportés GENEX "
+                "(%(names)s). Un nouvel export sera généré.",
+                names=names,
+            )
+        wizard = self.env["bks.genex.export.wizard"].create(wizard_vals)
         return {
             "type": "ir.actions.act_window",
             "name": _("Exporter paiement"),

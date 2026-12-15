@@ -52,6 +52,7 @@
                     name="bks_invoice_object"
                     invisible="move_type not in ('in_invoice', 'in_refund')"
                     readonly="state != 'draft'"
+                    required="move_type == 'in_invoice'"
                     placeholder="Ex. Travaux d'aménagement…"
                 />
             </xpath>

@@ -4,7 +4,7 @@
     "name": "Payment Tier Validation",
     "summary": "Extends the functionality of Payment to "
     "support a tier validation process.",
-    "version": "19.0.1.0.39",
+    "version": "19.0.1.0.48",
     "category": "Accounting/Accounting",
     "website": "https://github.com/OCA/tier-validation",
     "author": "Odoo Community Association (OCA)",
@@ -24,6 +24,7 @@
     },
     "data": [
         "security/payment_settlement_security.xml",
+        "security/payment_model_access.xml",
         "security/ir.model.access.csv",
         "data/tier_definition.xml",
         "data/payment_method_foreign.xml",
@@ -31,6 +32,7 @@
         "wizard/bks_payment_validate_wizard_views.xml",
         "wizard/bks_payment_cancel_wizard_views.xml",
         "views/account_payment_register_views.xml",
+        "views/account_payment_action_views.xml",
         "views/account_payment_view.xml",
         "views/account_move_views.xml",
     ],
