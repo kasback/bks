@@ -12,6 +12,21 @@
         <field name="sequence">10</field>
     </record>
 
+    <record model="res.groups.privilege" id="res_groups_privilege_bks_invoice_pay">
+        <field name="name">Paiement depuis facture</field>
+        <field name="category_id" ref="module_category_bks_payment_settlement" />
+        <field name="sequence">12</field>
+    </record>
+
+    <record id="group_bks_invoice_pay" model="res.groups">
+        <field name="name">Payer / enregistrer un paiement sur facture</field>
+        <field name="sequence">5</field>
+        <field name="privilege_id" ref="res_groups_privilege_bks_invoice_pay" />
+        <field
+            name="comment"
+        >Affiche le bouton « Payer » sur les factures et ouvre l'assistant d'enregistrement. À attribuer explicitement (hors Chargé / Responsable de règlement).</field>
+    </record>
+
     <record id="group_bks_charge_reglement" model="res.groups">
         <field name="name">Chargé de règlement</field>
         <field name="sequence">10</field>
@@ -126,5 +141,20 @@
         <field
             name="comment"
         >Autorise le menu « Importer des enregistrements » sur les vues liste et kanban des paiements, indépendamment du droit de créer un paiement manuellement.</field>
+    </record>
+
+    <record model="res.groups.privilege" id="res_groups_privilege_bks_payment_create">
+        <field name="name">Création manuelle des paiements</field>
+        <field name="category_id" ref="module_category_bks_payment_settlement" />
+        <field name="sequence">45</field>
+    </record>
+
+    <record id="group_bks_payment_create" model="res.groups">
+        <field name="name">Créer un paiement manuellement</field>
+        <field name="sequence">10</field>
+        <field name="privilege_id" ref="res_groups_privilege_bks_payment_create" />
+        <field
+            name="comment"
+        >Affiche le bouton « Nouveau » sur les paiements. Sans ce groupe, les paiements sont créés via « Enregistrer un paiement » sur les factures.</field>
     </record>
 </odoo>

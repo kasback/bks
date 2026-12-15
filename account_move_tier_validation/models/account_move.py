@@ -15,6 +15,17 @@ class AccountMove(models.Model):
     _tier_validation_manual_config = False
 
     bks_show_cancel_button = fields.Boolean(compute="_compute_bks_show_cancel_button")
+    bks_can_request_invoice_validation = fields.Boolean(
+        compute="_compute_bks_can_request_invoice_validation",
+    )
+
+    @api.depends_context("uid")
+    def _compute_bks_can_request_invoice_validation(self):
+        can = self.env.user.has_group(
+            "account_move_tier_validation.group_bks_invoice_request_validation"
+        )
+        for move in self:
+            move.bks_can_request_invoice_validation = can
 
     @api.depends("state", "validation_status", "company_id", "review_ids.status")
     def _compute_bks_show_cancel_button(self):
@@ -32,6 +43,48 @@ class AccountMove(models.Model):
         return self.env.su or self.env.user.has_group(
             "account_move_tier_validation.group_bks_invoice_cancel"
         )
+
+    def _bks_user_can_request_invoice_validation(self):
+        return self.env.su or self.env.user.has_group(
+            "account_move_tier_validation.group_bks_invoice_request_validation"
+        )
+
+    def _bks_user_can_duplicate_invoice(self):
+        return self.env.su or self.env.user.has_group(
+            "account_move_tier_validation.group_bks_invoice_duplicate"
+        )
+
+    def request_validation(self):
+        moves = self.filtered(
+            lambda move: move.is_invoice(include_receipts=True)
+        )
+        if moves and not self._bks_user_can_request_invoice_validation():
+            raise UserError(
+                _("Vous n'avez pas le droit de demander la validation d'une facture.")
+            )
+        return super().request_validation()
+
+    @api.model
+    def _bks_user_can_duplicate(self):
+        return self._bks_user_can_duplicate_invoice()
+
+    def copy(self, default=None):
+        invoices = self.filtered(lambda move: move.is_invoice(include_receipts=True))
+        if invoices and not self._bks_user_can_duplicate_invoice():
+            raise UserError(_("Vous n'avez pas le droit de dupliquer une facture."))
+        return super().copy(default=default)
+
+    @api.model
+    def _get_view_cache_key(self, view_id=None, view_type="form", **options):
+        key = super()._get_view_cache_key(view_id, view_type, **options)
+        return key + (self._bks_user_can_duplicate(),)
+
+    @api.model
+    def _get_view(self, view_id=None, view_type="form", **options):
+        arch, view = super()._get_view(view_id, view_type, **options)
+        if view_type in ("form", "list") and not self._bks_user_can_duplicate():
+            arch.set("duplicate", "0")
+        return arch, view
 
     def button_cancel(self):
         invoices = self.filtered(lambda move: move.is_invoice(include_receipts=True))

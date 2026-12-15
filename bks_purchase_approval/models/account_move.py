@@ -342,13 +342,6 @@ class AccountMove(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
-        for vals in vals_list:
-            move_type = vals.get("move_type") or self.env.context.get(
-                "default_move_type"
-            )
-            if move_type in _VENDOR_BILL_MOVE_TYPES:
-                self.env["purchase.order"]._bks_check_can_create_vendor_bill()
-                break
         moves = super().create(vals_list)
         vendor_bills = moves.filtered(
             lambda move: move.move_type in _VENDOR_BILL_MOVE_TYPES

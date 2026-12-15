@@ -37,7 +37,7 @@ class AccountPayment(models.Model):
 
     @staticmethod
     def _bks_op_reference_suffix(payment, pay_date):
-        base = payment.name or payment.payment_reference or str(payment.id)
+        base = payment._bks_export_payment_reference() or str(payment.id)
         match = re.search(r"(\d+)\s*$", base.replace("/", " "))
         num = (match.group(1) if match else str(payment.id))[-4:].lstrip("0") or "0"
         return "%s/%02d/%02d" % (num, pay_date.month, pay_date.year % 100)

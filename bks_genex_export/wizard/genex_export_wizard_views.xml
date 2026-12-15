@@ -6,6 +6,13 @@
         <field name="arch" type="xml">
             <form string="Export GENEX">
                 <field name="bks_payment_export" invisible="1" />
+                <div
+                    class="alert alert-warning"
+                    role="alert"
+                    invisible="not bks_payment_reexport_warning"
+                >
+                    <field name="bks_payment_reexport_warning" nolabel="1" readonly="1" />
+                </div>
                 <group invisible="file_data">
                     <group>
                         <field name="date_from" />

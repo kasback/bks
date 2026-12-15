@@ -284,7 +284,7 @@ class AccountMove(models.Model):
         if not journal:
             raise UserError("Aucun journal de banque n'est défini pour cette société.")
         amount = sum(abs(line.amount_residual_currency) for line in lines)
-        payment = self.env["account.payment"].create(
+        payment = self.env["account.payment"].sudo().create(
             {
                 "payment_type": "outbound",
                 "partner_type": "supplier",

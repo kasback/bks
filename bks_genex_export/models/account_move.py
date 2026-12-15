@@ -33,6 +33,21 @@ class AccountMove(models.Model):
         "(après la référence facture et la date).",
     )
 
+    def action_post(self):
+        for move in self:
+            if move.move_type == "in_invoice" and not (
+                move.bks_invoice_object or ""
+            ).strip():
+                raise UserError(
+                    _(
+                        "L'objet de la facture est obligatoire sur la "
+                        "facture fournisseur "
+                        "(fournisseur : %s)."
+                    )
+                    % (move.partner_id.display_name or "-")
+                )
+        return super().action_post()
+
     @api.depends("genex_exported")
     def _compute_show_reset_to_draft_button(self):
         super()._compute_show_reset_to_draft_button()
@@ -156,7 +171,7 @@ class AccountMove(models.Model):
             self.origin_payment_id
             or payment.move_id == self
         ):
-            return (payment.name or payment.payment_reference or "").strip()
+            return payment._bks_export_payment_reference().strip()
         picking = self._bks_genex_incoming_picking()
         if picking:
             return (picking.name or "").strip()

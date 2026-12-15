@@ -16,4 +16,12 @@
             name="comment"
         >Autorise les boutons « Envoyer une demande de prix » (email) sur les DDP / RFQ. À attribuer explicitement.</field>
     </record>
+    <record id="group_bks_create_vendor_bill" model="res.groups">
+        <field name="name">Créer une facture fournisseur depuis un BDC</field>
+        <field name="sequence">11</field>
+        <field name="privilege_id" eval="False" />
+        <field
+            name="comment"
+        >Affiche les boutons « Créer facture » et acompte sur les bons de commande confirmés (visibilité uniquement). À attribuer explicitement.</field>
+    </record>
 </odoo>

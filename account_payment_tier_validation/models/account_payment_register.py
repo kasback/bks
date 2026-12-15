@@ -71,6 +71,13 @@ class AccountPaymentRegister(models.TransientModel):
         self._bks_check_outbound_bank_account()
         return super().action_create_payments()
 
+    def _create_payments(self):
+        """Création des paiements sans droit ACL create (wizard facture)."""
+        return super(
+            AccountPaymentRegister,
+            self.sudo().with_context(bks_from_payment_register=True),
+        )._create_payments()
+
     def _init_payments(self, to_process, edit_mode=False):
         return super(
             AccountPaymentRegister,

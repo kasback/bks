@@ -33,7 +33,7 @@
                 <field name="bks_show_fx_payment_order_button" invisible="1" />
                 <button
                     name="action_bks_print_foreign_payment_order"
-                    string="Ordre de paiement à l'étranger"
+                    string="Ordre de paiement etranger"
                     type="object"
                     class="btn-secondary"
                     invisible="not bks_show_fx_payment_order_button"

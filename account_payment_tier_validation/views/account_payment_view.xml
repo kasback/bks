@@ -42,6 +42,9 @@
         <field name="arch" type="xml">
             <list position="attributes">
                 <attribute name="import">true</attribute>
+                <attribute
+                    name="create"
+                >user_has_groups('account_payment_tier_validation.group_bks_payment_create')</attribute>
             </list>
             <field name="date" position="before">
                 <field name="bks_can_edit_payment_date" column_invisible="1" />
@@ -73,6 +76,9 @@
         <field name="arch" type="xml">
             <kanban position="attributes">
                 <attribute name="import">true</attribute>
+                <attribute
+                    name="create"
+                >user_has_groups('account_payment_tier_validation.group_bks_payment_create')</attribute>
             </kanban>
         </field>
     </record>
@@ -149,6 +155,11 @@
                 <attribute name="readonly">not bks_can_edit_payment_date</attribute>
             </field>
             <field name="date" position="after">
+                <field
+                    name="bks_pay_reference"
+                    string="Numéro PAY (GENEX)"
+                    invisible="not bks_pay_reference"
+                />
                 <field
                     name="bks_conversion_move_id"
                     invisible="not bks_conversion_move_id"
