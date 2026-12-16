@@ -25,21 +25,24 @@
         <field name="model">account.move</field>
         <field name="inherit_id" ref="account.view_move_form" />
         <field name="arch" type="xml">
-            <button
-                id="account_invoice_payment_btn"
-                position="attributes"
-            >
+            <xpath expr="//form" position="inside">
+                <field name="bks_show_invoice_pay_button" invisible="1" />
+            </xpath>
+            <button id="account_invoice_payment_btn" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
                 <attribute
-                    name="groups"
-                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+                    name="invisible"
+                    separator="or"
+                    add="not bks_show_invoice_pay_button"
+                />
             </button>
-            <button
-                id="account_invoice_payment_secondary_btn"
-                position="attributes"
-            >
+            <button id="account_invoice_payment_secondary_btn" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
                 <attribute
-                    name="groups"
-                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+                    name="invisible"
+                    separator="or"
+                    add="not bks_show_invoice_pay_button"
+                />
             </button>
         </field>
     </record>
@@ -49,10 +52,16 @@
         <field name="model">account.move</field>
         <field name="inherit_id" ref="account.view_invoice_tree" />
         <field name="arch" type="xml">
+            <xpath expr="//list" position="inside">
+                <field name="bks_show_invoice_pay_button" column_invisible="True" />
+            </xpath>
             <button name="action_force_register_payment" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
                 <attribute
-                    name="groups"
-                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+                    name="invisible"
+                    separator="and"
+                    add="not bks_show_invoice_pay_button"
+                />
             </button>
         </field>
     </record>
@@ -62,10 +71,16 @@
         <field name="model">account.move.line</field>
         <field name="inherit_id" ref="account.view_move_line_payment_tree" />
         <field name="arch" type="xml">
+            <xpath expr="//list" position="inside">
+                <field name="bks_show_invoice_pay_button" column_invisible="True" />
+            </xpath>
             <button name="action_payment_items_register_payment" position="attributes">
+                <attribute name="groups">base.group_user</attribute>
                 <attribute
-                    name="groups"
-                >account_payment_tier_validation.group_bks_invoice_pay</attribute>
+                    name="invisible"
+                    separator="and"
+                    add="not bks_show_invoice_pay_button"
+                />
             </button>
         </field>
     </record>
