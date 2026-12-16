@@ -22,6 +22,23 @@ class AccountMove(models.Model):
         string="Numéro de paiement",
         compute="_compute_bks_draft_payment_name",
     )
+    bks_show_invoice_pay_button = fields.Boolean(
+        compute="_compute_bks_show_invoice_pay_button",
+    )
+
+    @api.model
+    def _bks_user_has_explicit_invoice_pay_group(self):
+        """Pas les groupes impliqués (ex. via Chargé / Responsable de règlement)."""
+        if self.env.su:
+            return True
+        group = self.env.ref(_BKS_INVOICE_PAY_GROUP, raise_if_not_found=False)
+        return bool(group and group.id in self.env.user.group_ids.ids)
+
+    @api.depends_context("uid")
+    def _compute_bks_show_invoice_pay_button(self):
+        show = self._bks_user_has_explicit_invoice_pay_group()
+        for move in self:
+            move.bks_show_invoice_pay_button = show
 
     @api.depends("state", "name", "origin_payment_id.name")
     def _compute_bks_draft_payment_name(self):
@@ -142,7 +159,7 @@ class AccountMove(models.Model):
         return res
 
     def _bks_check_can_register_payment(self):
-        if self.env.su or self.env.user.has_group(_BKS_INVOICE_PAY_GROUP):
+        if self._bks_user_has_explicit_invoice_pay_group():
             return
         raise UserError(
             _(
@@ -159,15 +176,29 @@ class AccountMove(models.Model):
         self._bks_check_can_register_payment()
         return super().action_force_register_payment()
 
+    def js_assign_outstanding_line(self, line_id):
+        if self.is_invoice(include_receipts=True):
+            self._bks_check_can_register_payment()
+        return super().js_assign_outstanding_line(line_id)
+
+    def js_remove_outstanding_partial(self, partial_id):
+        if self.is_invoice(include_receipts=True):
+            self._bks_check_can_register_payment()
+        return super().js_remove_outstanding_partial(partial_id)
+
 
 class AccountMoveLine(models.Model):
     _inherit = "account.move.line"
 
+    bks_show_invoice_pay_button = fields.Boolean(
+        related="move_id.bks_show_invoice_pay_button",
+    )
+
     def action_register_payment(self, ctx=None):
-        self.move_id._bks_check_can_register_payment()
-        self.move_id._bks_raise_if_open_payment()
+        self.mapped("move_id")._bks_check_can_register_payment()
+        self.mapped("move_id")._bks_raise_if_open_payment()
         return super().action_register_payment(ctx=ctx)
 
     def action_payment_items_register_payment(self):
-        self.move_id._bks_check_can_register_payment()
+        self.mapped("move_id")._bks_check_can_register_payment()
         return super().action_payment_items_register_payment()

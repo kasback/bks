@@ -65,6 +65,9 @@ class AccountPaymentRegister(models.TransientModel):
                 )
 
     def action_create_payments(self):
+        moves = self.line_ids.move_id
+        if moves.filtered(lambda m: m.is_invoice(include_receipts=True)):
+            moves._bks_check_can_register_payment()
         self.line_ids.move_id._bks_raise_if_open_payment()
         self._bks_sync_payment_method_line_from_dgi()
         self._bks_check_register_amount_edit()

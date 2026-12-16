@@ -17,6 +17,22 @@ _BKS_ENTRY_CANCEL_GROUP = "bks_purchase_approval.group_bks_entry_cancel"
 class AccountMove(models.Model):
     _inherit = "account.move"
 
+    # Sans restriction groups (compta) : vue facture pour co-ordonnateur / ordonnateur.
+    invoice_has_outstanding = fields.Boolean(
+        groups=None,
+        compute="_compute_invoice_has_outstanding",
+    )
+    invoice_outstanding_credits_debits_widget = fields.Binary(
+        groups=None,
+        compute="_compute_payments_widget_to_reconcile_info",
+        exportable=False,
+    )
+    invoice_payments_widget = fields.Binary(
+        groups=None,
+        compute="_compute_payments_widget_reconciled_info",
+        exportable=False,
+    )
+
     bks_operation_department_manual_id = fields.Many2one(
         comodel_name="hr.department",
         string="Unité opérationnelle (saisie)",
